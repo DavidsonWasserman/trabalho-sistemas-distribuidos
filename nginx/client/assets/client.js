@@ -26,8 +26,12 @@ const photoTemplate = document.querySelector("#photo-card");
 const dateFormat = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
   timeStyle: "medium",
-  timeZone: "UTC",
+  timeZone: "America/Sao_Paulo",
 });
+// Brasília está em UTC-3 o ano todo (sem horário de verão desde 2019). A API
+// segue em UTC; a conversão acontece só nesta tela.
+const brasiliaOffsetMs = -3 * 60 * 60 * 1000;
+const dayMs = 24 * 60 * 60 * 1000;
 const numberFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 6 });
 const deltaFormat = new Intl.NumberFormat("pt-BR", { maximumSignificantDigits: 10, signDisplay: "exceptZero" });
 const percentFormat = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
@@ -40,6 +44,27 @@ const alertLimits = {
 
 let token;
 let currentQuery;
+
+function toBrasiliaInput(date) {
+  return new Date(date.getTime() + brasiliaOffsetMs).toISOString().slice(0, 19);
+}
+
+function fromBrasiliaInput(value) {
+  return new Date(`${value}-03:00`);
+}
+
+function fillPeriod(shortcut) {
+  const end = new Date(Math.floor(Date.now() / 1000) * 1000);
+  let start;
+  if (shortcut === "today") {
+    const local = end.getTime() + brasiliaOffsetMs;
+    start = new Date(local - (local % dayMs) - brasiliaOffsetMs);
+  } else {
+    start = new Date(end.getTime() - 60 * 60 * 1000);
+  }
+  periodForm.elements.start.value = toBrasiliaInput(start);
+  periodForm.elements.end.value = toBrasiliaInput(end);
+}
 
 function message(element, text, error = false) {
   element.toggleAttribute("data-error", error);
@@ -105,6 +130,7 @@ loginForm.addEventListener("submit", async (event) => {
     loginView.hidden = true;
     logout.hidden = false;
     queryView.hidden = false;
+    fillPeriod("hour");
     periodForm.elements.start.focus();
   } catch {
     message(loginStatus, "Não foi possível entrar. Tente novamente.", true);
@@ -114,6 +140,13 @@ loginForm.addEventListener("submit", async (event) => {
 });
 
 logout.addEventListener("click", () => endSession());
+
+for (const button of periodForm.querySelectorAll("[data-shortcut]")) {
+  button.addEventListener("click", () => {
+    fillPeriod(button.dataset.shortcut);
+    periodForm.requestSubmit();
+  });
+}
 
 function authenticatedFetch(path, signal) {
   return fetch(path, { headers: { Authorization: `Bearer ${token}` }, signal });
@@ -198,7 +231,7 @@ function renderAlerts(measurements) {
         + ` · ${extremeLabel} ${numberFormat.format(extreme[field])}${suffix} em `;
       const time = details.appendChild(document.createElement("time"));
       time.dateTime = extreme.timestamp;
-      time.textContent = `${dateFormat.format(new Date(extreme.timestamp))} UTC`;
+      time.textContent = `${dateFormat.format(new Date(extreme.timestamp))} (Brasília)`;
     }
   }
 
@@ -215,7 +248,7 @@ function photoCard({ capturedAt, yoloResult, tesseractResult }, number) {
   card.querySelector("img").alt = `Foto ${number} da horta`;
   const time = card.querySelector("time");
   time.dateTime = capturedAt;
-  time.textContent = `${dateFormat.format(new Date(capturedAt))} UTC`;
+  time.textContent = `${dateFormat.format(new Date(capturedAt))} (Brasília)`;
 
   const objects = card.querySelector(".objects");
   if (Array.isArray(yoloResult) && yoloResult.length) {
@@ -262,7 +295,7 @@ function renderPhotos(records, period, signal) {
   // O ID é um UUID; a tela numera as fotos pela ordem de captura no período.
   const photoNumbers = new Map(records.map((record, index) => [record.id, index + 1]));
   function photoOption(photo) {
-    const label = `Foto ${photoNumbers.get(photo.id)} · ${dateFormat.format(new Date(photo.capturedAt))} UTC`;
+    const label = `Foto ${photoNumbers.get(photo.id)} · ${dateFormat.format(new Date(photo.capturedAt))} (Brasília)`;
     return new Option(label, photo.id);
   }
 
@@ -367,8 +400,8 @@ periodForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearResults();
 
-  const start = new Date(`${periodForm.elements.start.value}Z`);
-  const end = new Date(`${periodForm.elements.end.value}Z`);
+  const start = fromBrasiliaInput(periodForm.elements.start.value);
+  const end = fromBrasiliaInput(periodForm.elements.end.value);
   if (!(start < end)) {
     message(queryStatus, "Informe um início anterior ao fim.", true);
     return;

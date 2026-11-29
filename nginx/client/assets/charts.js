@@ -12,7 +12,7 @@ const axisTime = new Intl.DateTimeFormat("pt-BR", {
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
-  timeZone: "UTC",
+  timeZone: "America/Sao_Paulo",
 });
 
 function drawSeries(canvas, readings, field, start, end) {
@@ -90,7 +90,7 @@ export function renderCharts(container, measurements, start, end) {
     canvas.width = 880;
     canvas.height = 296;
     canvas.setAttribute("role", "img");
-    canvas.setAttribute("aria-label", `Série de ${label} em UTC. Os valores estão na tabela de leituras.`);
+    canvas.setAttribute("aria-label", `Série de ${label} no horário de Brasília. Os valores estão na tabela de leituras.`);
     drawSeries(canvas, readings, field, start.getTime(), end.getTime());
   }
 }

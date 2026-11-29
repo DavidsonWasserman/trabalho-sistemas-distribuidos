@@ -83,8 +83,9 @@ else Administrador autenticado
 end
 
 == Consulta por período ==
-U -> UI : escolhe início e fim em UTC
-UI -> NG : GET /api/period?start=…&end=…\nBearer
+U -> UI : escolhe início e fim no horário de Brasília
+UI -> UI : converte o período para UTC
+UI -> NG : GET /api/period?start=…&end=…\n(UTC, sufixo Z) · Bearer
 NG -> API : encaminha requisição
 API -> AU : GET /api/user/me com Bearer
 AU --> API : perfil atual após validação do token
@@ -111,11 +112,12 @@ loop Para cada JPEG solicitado por ID
   API --> NG : 200 · image/jpeg
   NG --> UI : JPEG original
 end
-UI --> U : exibe leituras, fotos e resultados da análise
+UI --> U : exibe leituras, fotos e resultados\nda análise no horário de Brasília
 
 legend bottom left
   Cliente e administrador podem consultar o período e carregar originais.
   O início é inclusivo e o fim é exclusivo nas duas consultas do período.
+  A tela usa o horário de Brasília (UTC-3); a API recebe e devolve UTC.
   Os dois buckets ficam no mesmo InfluxDB, acessados com tokens separados.
 endlegend
 @enduml

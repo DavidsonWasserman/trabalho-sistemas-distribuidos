@@ -37,16 +37,20 @@
       <form id="period-form" class="panel">
         <div class="period-fields">
           <div>
-            <label for="start">Início (UTC)</label>
+            <label for="start">Início (Brasília)</label>
             <input id="start" name="start" type="datetime-local" step="1" required>
           </div>
           <div>
-            <label for="end">Fim (UTC)</label>
+            <label for="end">Fim (Brasília)</label>
             <input id="end" name="end" type="datetime-local" step="1" required>
           </div>
           <button type="submit">Consultar</button>
         </div>
-        <p class="hint">O início é inclusivo e o fim é exclusivo.</p>
+        <div class="shortcuts">
+          <button type="button" class="secondary" data-shortcut="hour">Última hora</button>
+          <button type="button" class="secondary" data-shortcut="today">Hoje</button>
+        </div>
+        <p class="hint">Horários de Brasília. O início é inclusivo e o fim é exclusivo.</p>
       </form>
       <p id="query-status" class="message" role="status"></p>
 
@@ -74,7 +78,7 @@
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Horário (UTC)</th>
+                  <th scope="col">Horário (Brasília)</th>
                   <th scope="col">Temperatura</th>
                   <th scope="col">Umidade</th>
                   <th scope="col">Pressão</th>

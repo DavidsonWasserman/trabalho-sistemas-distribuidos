@@ -117,13 +117,15 @@ registrada no log do serviço de dados.
 ## Consulta por período
 
 Abra [a tela do cliente](http://localhost:8080/) com a stack em execução.
-Entre com uma conta cadastrada, informe início e fim em UTC e clique em
-**Consultar**. O painel mostra gráficos de temperatura, umidade, pressão e RSSI,
-uma tabela com os valores exatos e a variação entre a primeira e a última leitura
+Entre com uma conta cadastrada; o período já vem preenchido com a última hora.
+Informe início e fim no horário de Brasília (ou use os atalhos **Última hora** e
+**Hoje**) e clique em **Consultar**. Todos os horários da tela estão em Brasília;
+a API continua recebendo e devolvendo UTC. O painel mostra gráficos de
+temperatura, umidade, pressão e RSSI, uma tabela com os valores exatos e a variação entre a primeira e a última leitura
 disponível de cada medida. A variação da umidade aparece em pontos percentuais.
 
 Em **Alertas do período**, cada condição atingida mostra o limite, a quantidade
-de leituras e o menor ou maior valor observado, com o horário UTC da primeira
+de leituras e o menor ou maior valor observado, com o horário de Brasília da primeira
 ocorrência desse valor. O painel aplica estes limites de demonstração às leituras
 do intervalo, incluindo a igualdade com o limite e ignorando valores ausentes.
 
