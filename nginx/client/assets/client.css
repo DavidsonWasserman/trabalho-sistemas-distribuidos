@@ -66,6 +66,8 @@ button:hover { background: #173c2d; }
 button:disabled { opacity: .65; cursor: wait; }
 .secondary { background: transparent; border-color: #8cae9c; }
 .secondary:hover { background: #246447; }
+.shortcuts .secondary { color: #246447; }
+.shortcuts .secondary:hover { color: #fff; }
 :focus-visible { outline: 3px solid #41946c; outline-offset: 3px; }
 .login input { margin-bottom: 1rem; }
 .login button { width: 100%; }

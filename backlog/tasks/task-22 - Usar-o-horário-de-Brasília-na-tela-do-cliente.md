@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@davidson'
 created_date: '2026-11-29T16:14:04Z'
-updated_date: '2026-11-29T16:20:12Z'
+updated_date: '2026-11-29T16:24:41Z'
 labels: []
 dependencies: []
 type: enhancement
@@ -39,6 +39,8 @@ A tela do cliente pede e mostra horários em UTC. O usuário deve informar o per
 
 <!-- SECTION:NOTES:BEGIN -->
 Verificado no navegador com respostas simuladas (sem Docker): ao entrar, início e fim vêm com a última hora em Brasília (12:15:12 a 13:15:12 com now = 16:15:12Z); 'Hoje' preenche 00:00 de Brasília até agora; período digitado 12:00–13:00 virou start=15:00Z e end=16:00Z na requisição; tabela, alerta e opção de foto mostram 12:00:00 para uma leitura de 15:00Z. node --check passou. PNG do diagrama regenerado com plantuml/plantuml:1.2025.4. Não commitado; aguardando revisão do Davidson antes de marcar Done.
+
+Correção de CSS: os botões 'Última hora' e 'Hoje' usavam .secondary (fundo transparente) com o texto branco herdado de button, invisível sobre o fundo claro da página; o 'Sair' funciona porque fica no cabeçalho escuro. Adicionadas as regras .shortcuts .secondary (texto #246447) e o hover com texto branco em client.css. Conferido no navegador em http://localhost:8080/ com a stack no ar (a tela de entrada foi só exibida via DOM, sem login): cor computada do texto rgb(36,100,71), fundo transparente, borda mantida. Não commitado.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
