@@ -2,7 +2,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { getAuthenticatedProfile } from "./authentication";
 import { dependencyError, HttpError } from "./httpError";
 import type { Measurement } from "./measurements";
-import type { PhotoMetadata } from "./photoMetadata";
+import { isPhotoId, type PhotoMetadata } from "./photoMetadata";
 import { parseUtcDate } from "./utcDate";
 
 export interface PeriodDependencies {
@@ -48,13 +48,10 @@ function readPhotoPair(params: URLSearchParams) {
     return undefined;
   }
 
-  const fromId = Number(from);
-  const toId = Number(to);
-  if (!/^[1-9]\d*$/.test(from ?? "") || !/^[1-9]\d*$/.test(to ?? "")
-    || !Number.isSafeInteger(fromId) || !Number.isSafeInteger(toId) || fromId === toId) {
-    throw new HttpError(400, "Informe fromPhotoId e toPhotoId como IDs inteiros positivos e distintos.");
+  if (from === undefined || to === undefined || !isPhotoId(from) || !isPhotoId(to) || from === to) {
+    throw new HttpError(400, "Informe fromPhotoId e toPhotoId como IDs de foto distintos.");
   }
-  return { fromId, toId };
+  return { fromId: from, toId: to };
 }
 
 function measurementVariations(measurements: Measurement[]) {
@@ -96,7 +93,7 @@ function ocrText(result: PhotoMetadata["tesseractResult"]): string | null {
     : null;
 }
 
-function comparePhotos(photos: PhotoMetadata[], pair: { fromId: number; toId: number }) {
+function comparePhotos(photos: PhotoMetadata[], pair: { fromId: string; toId: string }) {
   const from = photos.find((photo) => photo.id === pair.fromId);
   const to = photos.find((photo) => photo.id === pair.toId);
   if (!from || !to) {
@@ -136,7 +133,7 @@ export async function queryPeriod(authorization: string | undefined, params: URL
 
   const [readings, photos] = await Promise.all([
     deps.listMeasurements(startDate, endDate).catch((error: unknown) => { throw dependencyError("o InfluxDB", error); }),
-    deps.listPhotoMetadata(startDate, endDate).catch((error: unknown) => { throw dependencyError("o PostgreSQL", error); }),
+    deps.listPhotoMetadata(startDate, endDate).catch((error: unknown) => { throw dependencyError("o InfluxDB", error); }),
   ]);
   const measurements = readings
     .map((reading) => ({ reading, time: Temporal.Instant.from(reading.timestamp) }))

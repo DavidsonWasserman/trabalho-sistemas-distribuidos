@@ -1,5 +1,5 @@
 # Sistema do trabalho de Sistemas Distribuídos.
-# Autenticação, InfluxDB, metadados e armazenamento de fotos para desenvolvimento.
+# Autenticação, InfluxDB (leituras e dados das fotos) e armazenamento de fotos para desenvolvimento.
 
 # Nome próprio do projeto, para não se misturar com outros projetos Docker do notebook.
 name: sistemas-distribuidos
@@ -49,20 +49,6 @@ services:
       redis:
         condition: service_healthy
 
-  photo-db:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_USER: photos
-      POSTGRES_PASSWORD: ${PHOTO_DB_PASSWORD:?defina PHOTO_DB_PASSWORD no arquivo .env}
-      POSTGRES_DB: photos
-    volumes:
-      - photo-db-data:/var/lib/postgresql/data
-      - ./photo-db/init.sql:/docker-entrypoint-initdb.d/01-photo-metadata.sql:ro
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "photos", "-d", "photos"]
-      interval: 5s
-      retries: 10
-
   influxdb:
     image: influxdb:2.7
     environment:
@@ -89,8 +75,8 @@ services:
     entrypoint: ["influx"]
     command: ["query", "--file", "/queries/latest.flux"]
     environment:
-      INFLUX_HOST: ${INFLUX_HOST:-http://influxdb:8086}
-      INFLUX_ORG: ${INFLUX_ORG:-horticultura-local}
+      INFLUX_HOST: http://influxdb:8086
+      INFLUX_ORG: horticultura-local
       INFLUX_TOKEN: ${INFLUX_TOKEN:-}
     volumes:
       - ./influxdb/latest.flux:/queries/latest.flux:ro
@@ -100,8 +86,8 @@ services:
       context: ./data-service
     profiles: [tools]
     environment:
-      INFLUX_HOST: ${INFLUX_HOST:-http://influxdb:8086}
-      INFLUX_ORG: ${INFLUX_ORG:-horticultura-local}
+      INFLUX_HOST: http://influxdb:8086
+      INFLUX_ORG: horticultura-local
       INFLUX_TOKEN: ${INFLUX_TOKEN:-}
 
   vision-service:
@@ -142,10 +128,10 @@ services:
       context: ./data-service
     entrypoint: ["node", "dist/server.js"]
     environment:
-      INFLUX_HOST: ${INFLUX_HOST:-http://influxdb:8086}
-      INFLUX_ORG: ${INFLUX_ORG:-horticultura-local}
+      INFLUX_HOST: http://influxdb:8086
+      INFLUX_ORG: horticultura-local
       INFLUX_TOKEN: ${INFLUX_TOKEN:-}
-      PHOTO_DB_PASSWORD: ${PHOTO_DB_PASSWORD:?defina PHOTO_DB_PASSWORD no arquivo .env}
+      INFLUX_PHOTOS_TOKEN: ${INFLUX_PHOTOS_TOKEN:-}
       PHOTO_S3_ACCESS_KEY: ${PHOTO_S3_ACCESS_KEY:-fotos-envio}
       PHOTO_S3_SECRET_KEY: ${PHOTO_S3_SECRET_KEY:-}
       PHOTO_S3_READ_ACCESS_KEY: ${PHOTO_S3_READ_ACCESS_KEY:-fotos-consulta}
@@ -153,7 +139,7 @@ services:
     depends_on:
       auth-service:
         condition: service_started
-      photo-db:
+      influxdb:
         condition: service_healthy
       vision-service:
         condition: service_healthy
@@ -178,7 +164,6 @@ networks:
 volumes:
   auth-db-data:
   redis-data:
-  photo-db-data:
   influxdb-data:
   influxdb-config:
   seaweedfs-data:

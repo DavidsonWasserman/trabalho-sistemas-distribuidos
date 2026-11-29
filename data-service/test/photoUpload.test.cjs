@@ -3,6 +3,9 @@ const { once } = require("node:events");
 const { createServer, request } = require("node:http");
 const { test } = require("node:test");
 const { createDataServer } = require("../dist/dataServer");
+const { InfluxWriteError } = require("../dist/photoMetadata");
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const JPEG = Buffer.from(
   "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAEAAQBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AH//Z",
@@ -47,7 +50,6 @@ async function setup(t) {
   let visionResult = { yoloResult: [], tesseractResult: null };
   let storageError;
   let databaseError;
-  let id = 0;
 
   const internalUrl = await listen(t, createServer(async (req, res) => {
     res.setHeader("content-type", "application/json");
@@ -81,7 +83,6 @@ async function setup(t) {
     async insertPhotoMetadata(input) {
       calls.push(["insert", input]);
       if (databaseError) throw databaseError;
-      return { ...input, id: ++id };
     },
   }))) + "/api/photos";
 
@@ -121,6 +122,9 @@ test("recusa tipo incompatível, JPEG inválido, EXIF ausente e datas inválidas
   assert.equal((await api.send(withCapture("2026:11:18 09:30:00", "+99:00"))).status, 400);
   assert.equal((await api.send(withCapture("2018:11:04 00:30:00"))).status, 400);
   assert.equal((await api.send(withCapture("2019:02:16 23:30:00"))).status, 400);
+  const outOfRange = await api.send(withCapture("1600:01:01 12:00:00"));
+  assert.equal(outOfRange.status, 400);
+  assert.match((await outOfRange.json()).error, /1678 e 2261/);
   assert.ok(api.calls.every(([step]) => step === "auth"));
 });
 
@@ -133,16 +137,20 @@ test("preserva os bytes e roda uma análise por envio, inclusive em reenvios", a
   assert.equal(second.status, 201);
   const firstPhoto = await first.json();
   const secondPhoto = await second.json();
+  assert.match(firstPhoto.id, UUID);
   assert.notEqual(firstPhoto.id, secondPhoto.id);
   assert.notEqual(firstPhoto.originalKey, secondPhoto.originalKey);
   assert.equal(firstPhoto.capturedAt, "2026-11-18T12:30:00.000Z");
   assert.equal(firstPhoto.originalBucket, "fotos");
-  assert.match(firstPhoto.originalKey, /^2026-11-18T12:30:00\.000Z-[a-f\d-]+\.jpg$/);
+  assert.equal(firstPhoto.originalKey, `2026-11-18T12:30:00.000Z-${firstPhoto.id}.jpg`);
   assert.deepEqual(firstPhoto.yoloResult, []);
   assert.equal(firstPhoto.tesseractResult, null);
   assert.deepEqual(api.calls.map(([step]) => step), [
     "auth", "put", "vision", "insert", "auth", "put", "vision", "insert",
   ]);
+  const inserted = api.calls.find(([step]) => step === "insert")[1];
+  assert.deepEqual(JSON.parse(JSON.stringify(inserted)), firstPhoto);
+  assert.ok(inserted.capturedAt instanceof Date);
   for (const call of api.calls) {
     if (call[0] === "put") assert.deepEqual(call[3], jpeg);
     if (call[0] === "vision") assert.deepEqual(call[1], jpeg);
@@ -203,16 +211,21 @@ test("remove o original em caso de JPEG corrompido ou falha da análise", async 
   }
 });
 
-test("só remove o original após rejeição confirmada pelo PostgreSQL", async (t) => {
+test("só remove o original após recusa confirmada pelo InfluxDB", async (t) => {
   const api = await setup(t);
   const jpeg = withCapture("2026:11:18 09:30:00");
-  const rejected = Object.assign(new Error("constraint violation"), { code: "23514" });
-  api.failDatabase(new Error("query failed", { cause: rejected }));
+  api.failDatabase(new InfluxWriteError(400));
   assert.equal((await api.send(jpeg)).status, 502);
   assert.deepEqual(api.calls.map(([step]) => step), ["auth", "put", "vision", "insert", "delete"]);
 
-  api.calls.length = 0;
-  api.failDatabase(new Error("connection lost"));
-  assert.equal((await api.send(jpeg)).status, 502);
-  assert.deepEqual(api.calls.map(([step]) => step), ["auth", "put", "vision", "insert"]);
+  for (const [error, expected] of [
+    [new InfluxWriteError(503), 502],
+    [new Error("connection lost"), 502],
+    [new DOMException("expired", "TimeoutError"), 504],
+  ]) {
+    api.calls.length = 0;
+    api.failDatabase(error);
+    assert.equal((await api.send(jpeg)).status, expected);
+    assert.deepEqual(api.calls.map(([step]) => step), ["auth", "put", "vision", "insert"]);
+  }
 });

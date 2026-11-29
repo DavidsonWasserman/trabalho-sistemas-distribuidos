@@ -5,6 +5,9 @@ const { Readable } = require("node:stream");
 const { test } = require("node:test");
 const { createDataServer } = require("../dist/dataServer");
 
+const FIRST_ID = "0d4f0c1e-3c55-4d6b-9a1e-2f7b9c8d1a01";
+const SECOND_ID = "7a9e5b42-8f1c-4b3d-a2e6-5c0d9f8e7b02";
+
 async function listen(t, server) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -26,9 +29,9 @@ test("consulta como cliente e calcula diferenças com resultados persistidos e c
     { timestamp: middle, temperature: 24, humidity: 57, pressure: null, rssi: null },
   ];
   const photos = [
-    { id: 1, capturedAt: new Date(start), yoloResult: [], tesseractResult: null },
+    { id: FIRST_ID, capturedAt: new Date(start), yoloResult: [], tesseractResult: null },
     {
-      id: 2,
+      id: SECOND_ID,
       capturedAt: new Date(middle),
       yoloResult: [{ className: "vase", confidence: 0.8, bbox: [0, 0, 5, 5] }],
       tesseractResult: { text: "" },
@@ -56,16 +59,27 @@ test("consulta como cliente e calcula diferenças com resultados persistidos e c
   assert.deepEqual(base.photos, JSON.parse(JSON.stringify(photos)));
   assert.deepEqual(Object.keys(base).sort(), ["measurements", "photos"]);
 
-  const comparison = await fetch(`${path}&includeVariations=true&fromPhotoId=1&toPhotoId=2`, { headers });
+  const comparison = await fetch(`${path}&includeVariations=true&fromPhotoId=${FIRST_ID}&toPhotoId=${SECOND_ID}`, { headers });
   assert.equal(comparison.status, 200);
   const result = await comparison.json();
   assert.deepEqual(result.variations, { temperature: null, humidity: -3, pressure: null, rssi: null });
   assert.deepEqual(result.photoComparison, {
-    fromPhotoId: 1,
-    toPhotoId: 2,
+    fromPhotoId: FIRST_ID,
+    toPhotoId: SECOND_ID,
     detectionChanges: [{ className: "vase", delta: 1 }],
     ocr: { fromText: null, toText: "", changed: null },
   });
+
+  for (const pair of [
+    "fromPhotoId=1&toPhotoId=2",
+    `fromPhotoId=${FIRST_ID}&toPhotoId=${FIRST_ID}`,
+    `fromPhotoId=${FIRST_ID.toUpperCase()}&toPhotoId=${SECOND_ID}`,
+    `fromPhotoId=${FIRST_ID}`,
+  ]) {
+    assert.equal((await fetch(`${path}&${pair}`, { headers })).status, 400, pair);
+  }
+  const missing = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+  assert.equal((await fetch(`${path}&fromPhotoId=${FIRST_ID}&toPhotoId=${missing}`, { headers })).status, 404);
 });
 
 test("entrega o original ao cliente autenticado pelo ID cadastrado", async (t) => {
@@ -77,18 +91,23 @@ test("entrega o original ao cliente autenticado pelo ID cadastrado", async (t) =
   const url = await listen(t, createDataServer({
     authUrl,
     async findPhotoOriginal(id) {
-      return id === 1 ? { bucket: "fotos", key: "captura.jpg" } : undefined;
+      return id === FIRST_ID ? { bucket: "fotos", key: "captura.jpg" } : undefined;
     },
     async getOriginal(bucket, key) {
       assert.deepEqual({ bucket, key }, { bucket: "fotos", key: "captura.jpg" });
       return Readable.from([jpeg]);
     },
   }));
-  const original = `${url}/api/photos/1/original`;
+  const original = `${url}/api/photos/${FIRST_ID}/original`;
   const options = { headers: { authorization: "Bearer client" } };
   assert.equal((await fetch(original)).status, 401);
   assert.equal((await fetch(original, { headers: { authorization: "Bearer invalid" } })).status, 401);
-  assert.equal((await fetch(`${url}/api/photos/2/original`, options)).status, 404);
+  assert.equal((await fetch(`${url}/api/photos/${SECOND_ID}/original`, options)).status, 404);
+  for (const id of ["1", "2147483648", FIRST_ID.toUpperCase(), `${FIRST_ID}0`]) {
+    const response = await fetch(`${url}/api/photos/${id}/original`, options);
+    assert.equal(response.status, 404, id);
+    assert.equal((await response.json()).error, "Foto não encontrada.");
+  }
   assert.equal((await fetch(original, { ...options, method: "POST" })).status, 405);
 
   const response = await fetch(original, options);

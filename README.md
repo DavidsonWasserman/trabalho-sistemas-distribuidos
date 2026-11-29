@@ -1,7 +1,7 @@
 # Trabalho de Sistemas Distribuídos
 
-Sistema em contêineres Docker com autenticação, leituras no InfluxDB,
-metadados de fotos no PostgreSQL e originais no SeaweedFS, atrás de um Nginx.
+Sistema em contêineres Docker com autenticação, leituras do sensor e dados
+das fotos no InfluxDB e originais das fotos no SeaweedFS, atrás de um Nginx.
 O planejamento e os diagramas UML estão em `docs/`.
 
 ## Requisito de escalabilidade horizontal
@@ -18,10 +18,9 @@ consistentes quando as requisições forem distribuídas entre réplicas.
 | `auth-service` | Microsserviço de autenticação (adaptado do Nooneurose)      | só pela rede interna       |
 | `auth-db`      | PostgreSQL com a tabela de usuários                         | só pela rede interna       |
 | `redis`        | Contadores de tentativas de login compartilhados            | só pelo autenticador       |
-| `photo-db`     | PostgreSQL com os metadados e a análise das fotos            | só pela rede interna       |
 | `vision-service` | Detecção de objetos e OCR das fotos                        | só pela rede interna       |
 | `data-service` | Recebe fotos, coordena a análise e integra as consultas    | através do Nginx           |
-| `influxdb`     | InfluxDB 2 OSS com leituras sintéticas                      | só pela rede interna       |
+| `influxdb`     | InfluxDB 2 OSS com as leituras e os dados das fotos         | só pela rede interna       |
 | `influx-check` | Consulta de teste executada sob demanda pelo Compose       | saída no terminal          |
 | `influx-query` | Consulta de leituras por período pelo serviço de dados     | JSON no terminal           |
 | `seaweedfs`    | Armazenamento dos originais das fotos via API S3            | só pela rede interna       |
@@ -32,9 +31,11 @@ consistentes quando as requisições forem distribuídas entre réplicas.
 cp -n .env.example .env
 ```
 
-No `.env`, preencha as credenciais do autenticador, `PHOTO_DB_PASSWORD`,
+No `.env`, preencha as credenciais do autenticador,
 `INFLUX_LOCAL_ADMIN_PASSWORD` (ao menos 8 caracteres) e
 `INFLUX_LOCAL_ADMIN_TOKEN` (por exemplo, gerado com `openssl rand -hex 32`).
+Os tokens `INFLUX_TOKEN` e `INFLUX_PHOTOS_TOKEN` são criados depois da primeira
+inicialização, conforme a seção [Leituras do InfluxDB](#leituras-do-influxdb).
 Prepare também as credenciais do SeaweedFS conforme a seção
 [Armazenamento de fotos](#armazenamento-de-fotos). Em seguida, use o Docker Compose v2.
 
@@ -62,7 +63,7 @@ Compose, `REDIS_URL` tem como padrão `redis://127.0.0.1:6379`.
 
 Use `docker compose down` para parar os serviços. A opção `-v` também apaga
 os usuários cadastrados, os contadores de login, os dados e credenciais locais
-do InfluxDB, os metadados das fotos e os originais armazenados no SeaweedFS.
+do InfluxDB (leituras e dados das fotos) e os originais armazenados no SeaweedFS.
 
 ## Armazenamento de fotos
 
@@ -102,10 +103,16 @@ curl -i http://localhost:8080/api/photos \
 
 O horário vem de `DateTimeOriginal` no EXIF. O sistema respeita
 `OffsetTimeOriginal` quando a câmera o informa e usa `America/Sao_Paulo`
-quando o offset está ausente. JPEGs sem data ou com horário inválido recebem
-`400`. A resposta `201` inclui `id`, `capturedAt` em UTC, `originalBucket`,
+quando o offset está ausente. JPEGs sem data, com horário inválido ou fora do
+intervalo aceito pelo InfluxDB (anos de 1678 a 2261) recebem `400`. A resposta
+`201` inclui `id` (UUID em texto), `capturedAt` em UTC, `originalBucket`,
 `originalKey`, `yoloResult` e `tesseractResult`. Reenviar a mesma foto
 gera um novo registro e uma nova análise.
+
+Se a análise falhar ou o InfluxDB recusar a gravação, o original é removido
+do SeaweedFS. Quando o resultado da gravação é incerto (tempo esgotado, falha
+de rede ou erro interno do InfluxDB), o original é preservado e sua chave é
+registrada no log do serviço de dados.
 
 ## Consulta por período
 
@@ -136,7 +143,7 @@ O cadastro de uma conta cliente está no
 [roteiro de demonstração](#roteiro-de-demonstração).
 
 Clientes e administradores autenticados podem consultar o mesmo intervalo de
-leituras e fotos pelo Nginx. Configure o token de leitura do InfluxDB conforme
+leituras e fotos pelo Nginx. Configure os tokens do InfluxDB conforme
 a seção [Leituras do InfluxDB](#leituras-do-influxdb). Com o Nginx já em execução,
 recrie o serviço de dados e reinicie o proxy após alterar o `.env`.
 
@@ -157,13 +164,15 @@ casas decimais nos segundos. O início é inclusivo e o fim é exclusivo.
 A resposta `200` inclui os arrays `measurements` e `photos`. Cada foto é
 selecionada por `capturedAt` e inclui a referência ao original e os resultados
 persistidos da análise. Uma fonte sem registros retorna seu array vazio.
-Para obter o JPEG original, use `GET /api/photos/<id>/original` com o mesmo token.
+Para obter o JPEG original, use `GET /api/photos/<id>/original` com o mesmo
+token, em que `<id>` é o UUID da foto.
 
 - `includeVariations=true` acrescenta `variations` à resposta. Para
   `temperature`, `humidity`, `pressure` e `rssi`, o valor é a última leitura
   disponível menos a primeira, na unidade do campo. Com menos de dois
   horários com valores para um campo, a variação é `null`.
-- `fromPhotoId=2&toPhotoId=3` acrescenta `photoComparison` com os dois IDs,
+- `fromPhotoId=<id>&toPhotoId=<id>` acrescenta `photoComparison` com os IDs
+  de duas fotos distintas,
   `detectionChanges` (classes YOLO cujas contagens mudaram, com `delta` da
   segunda foto em relação à primeira) e `ocr` (campos `fromText`, `toText` e
   `changed`). Quando falta o OCR de alguma foto, o texto correspondente e
@@ -173,19 +182,41 @@ Datas inválidas, início igual ou posterior ao fim e parâmetros de comparaçã
 inválidos recebem `400`. Token ausente ou inválido recebe `401`. Se algum dos
 IDs pedidos estiver fora do período ou não existir, a consulta recebe `404`.
 
-## Metadados das fotos
+## Dados das fotos no InfluxDB
 
-Para subir só o banco de metadados, execute `docker compose up -d --wait photo-db`.
-O serviço cria a tabela `photo_metadata` na primeira inicialização do volume
-`photo-db-data`. Na rede interna, a conexão usa o host `photo-db`, a porta
-`5432`, o banco e o usuário `photos` e a senha `PHOTO_DB_PASSWORD`.
+O serviço de dados grava cada foto no bucket `fotos` do mesmo InfluxDB das
+leituras, na measurement `photos`. O horário de captura é o timestamp do
+ponto, e a tag `id` guarda o UUID da foto, o mesmo da chave do original no
+SeaweedFS (`<capturedAt>-<id>.jpg`). Cada foto forma uma série própria, então
+duas fotos com o mesmo horário não se sobrescrevem. Os campos são textos:
 
-O módulo `photoMetadata.ts` do serviço de dados recebe um cliente `postgres`
-pela função `createPhotoMetadataRepository`. Use `insertPhotoMetadata` para
-gravar o horário de captura, o bucket e a chave S3 do original e os resultados
-do YOLO e do Tesseract. Passe `null` em `tesseractResult` quando o OCR não foi
-executado. Use `listPhotoMetadata(inicio, fim)` com objetos `Date` para consultar
-por horário de captura. O início é inclusivo e o fim é exclusivo.
+| Campo             | Conteúdo                                                   |
+|-------------------|------------------------------------------------------------|
+| `originalBucket`  | Bucket do original no SeaweedFS (`fotos`)                  |
+| `originalKey`     | Chave do original no SeaweedFS                             |
+| `yoloResult`      | JSON com as detecções do YOLO                              |
+| `tesseractResult` | JSON com o texto do Tesseract, ausente se o OCR não rodou  |
+
+O bucket `fotos` é criado na primeira inicialização do volume `influxdb-data`.
+Se o volume foi criado antes, crie o bucket uma vez:
+
+```bash
+docker compose exec -T influxdb influx bucket create --org horticultura-local --name fotos
+```
+
+Para conferir as fotos gravadas, execute:
+
+```bash
+docker compose exec -T influxdb influx query \
+    'from(bucket: "fotos") |> range(start: 0) |> filter(fn: (r) => r._measurement == "photos")'
+```
+
+O módulo `photoMetadata.ts` do serviço de dados expõe
+`createPhotoMetadataRepository`, que recebe o endereço, a organização e uma
+função que devolve o token. Use `insertPhotoMetadata` para gravar uma foto,
+`listPhotoMetadata(inicio, fim)` com objetos `Date` para consultar por horário
+de captura (início inclusivo, fim exclusivo) e `findPhotoOriginal(id)` para
+obter o bucket e a chave do original.
 
 ## Análise das fotos
 
@@ -223,25 +254,34 @@ Para rodar os testes da rota no contêiner, execute
 
 ## Leituras do InfluxDB
 
-Para subir somente o banco de leituras, execute
+Para subir somente o InfluxDB, execute
 `docker compose up -d --wait influxdb`. Na primeira inicialização, o bucket
-`horticultura` recebe seis pontos na measurement `measurements`, de
+`fotos` é criado vazio e o bucket `horticultura` recebe seis pontos de teste
+na measurement `measurements`, de
 `2026-11-17T12:00:00Z` a `2026-11-17T12:50:00Z`, a cada 10 minutos.
 Cada ponto contém `temperature` em °C, `humidity` em %, `pressure` em Pa
 e `rssi` (sinal do sensor).
 
-Emita um token com permissão apenas de leitura do bucket. O comando usa a
-configuração administrativa criada dentro do contêiner na inicialização.
+O serviço de dados usa dois tokens: um que só lê `horticultura` e outro que
+lê e grava `fotos`. O comando abaixo cria os dois com a configuração
+administrativa criada dentro do contêiner na inicialização.
 
 ```bash
 docker compose exec -T influxdb sh -ec '
-  bucket_id=$(influx bucket list --org horticultura-local --name horticultura --hide-headers | cut -f1)
-  influx auth create --org horticultura-local --read-bucket "${bucket_id:?bucket horticultura ausente}" --description influx-check
+  leituras=$(influx bucket list --org horticultura-local --name horticultura --hide-headers | cut -f1)
+  fotos=$(influx bucket list --org horticultura-local --name fotos --hide-headers | cut -f1)
+  printf "INFLUX_TOKEN="
+  influx auth create --org horticultura-local --read-bucket "${leituras:?bucket horticultura ausente}" \
+      --description leituras --hide-headers | cut -f3
+  printf "INFLUX_PHOTOS_TOKEN="
+  influx auth create --org horticultura-local --read-bucket "${fotos:?bucket fotos ausente}" \
+      --write-bucket "$fotos" --description fotos --hide-headers | cut -f3
 '
 ```
 
-Copie o token retornado para `INFLUX_TOKEN` no `.env`. Guarde as
-credenciais locais e da VPS somente no `.env`, que é ignorado pelo Git.
+Copie as duas linhas para o `.env`, que é ignorado pelo Git, e recrie o
+serviço de dados com `docker compose up -d data-service`. O `influx-check` e o
+`influx-query` usam `INFLUX_TOKEN`.
 
 ```bash
 docker compose run --rm influx-check
@@ -262,16 +302,6 @@ Cada leitura traz `timestamp`, `temperature` (°C), `humidity` (% de umidade
 relativa), `pressure` (Pa) e `rssi` (sinal do sensor). O início é inclusivo e o
 fim é exclusivo. Campos ausentes aparecem como `null` e períodos vazios
 retornam `[]`.
-
-### Usar a VPS do professor
-
-Preencha `INFLUX_HOST` com o endereço da VPS, `INFLUX_ORG` com a organização
-e `INFLUX_TOKEN` com o token de leitura fornecido pelo professor. Execute
-`docker compose up -d data-service` e `docker compose restart nginx` para
-aplicar as alterações à API.
-Para verificar a conexão pelo terminal, execute
-`docker compose run --rm -T influx-query` com as datas desejadas. A API e o
-comando consultam o bucket `horticultura`.
 
 ## Rotas do autenticador
 
@@ -313,8 +343,8 @@ Após a promoção, faça login novamente para atualizar o JWT.
 ## Coleção de testes no Bruno
 
 A coleção em [`bruno/`](bruno/) testa a API pelo Nginx em
-`http://localhost:8080`. Suba a stack e configure o token de leitura do
-InfluxDB antes da execução. Cadastre duas contas conforme o
+`http://localhost:8080`. Suba a stack e configure os tokens do InfluxDB
+antes da execução. Cadastre duas contas conforme o
 [roteiro de demonstração](#roteiro-de-demonstração) e
 [promova uma delas](#perfis-de-cliente-e-administrador).
 

@@ -209,10 +209,10 @@ function renderAlerts(measurements) {
   alertsEmpty.textContent = hasValues ? "Nenhum alerta neste período." : "Sem valores de temperatura, umidade ou pressão neste período.";
 }
 
-function photoCard({ id, capturedAt, yoloResult, tesseractResult }) {
+function photoCard({ capturedAt, yoloResult, tesseractResult }, number) {
   const card = photoTemplate.content.firstElementChild.cloneNode(true);
-  card.querySelector("h3").textContent = `Foto ${id}`;
-  card.querySelector("img").alt = `Foto ${id} da horta`;
+  card.querySelector("h3").textContent = `Foto ${number}`;
+  card.querySelector("img").alt = `Foto ${number} da horta`;
   const time = card.querySelector("time");
   time.dateTime = capturedAt;
   time.textContent = `${dateFormat.format(new Date(capturedAt))} UTC`;
@@ -233,9 +233,9 @@ function photoCard({ id, capturedAt, yoloResult, tesseractResult }) {
   return card;
 }
 
-function renderComparison({ fromPhotoId, toPhotoId, detectionChanges, ocr }) {
+function renderComparison({ fromPhotoId, toPhotoId, detectionChanges, ocr }, photoNumbers) {
   const heading = document.createElement("h3");
-  heading.textContent = `Diferenças da foto ${fromPhotoId} para a foto ${toPhotoId}`;
+  heading.textContent = `Diferenças da foto ${photoNumbers.get(fromPhotoId)} para a foto ${photoNumbers.get(toPhotoId)}`;
   const description = document.createElement("p");
   description.textContent = detectionChanges.length
     ? "Variação na contagem de objetos detectados por classe"
@@ -258,9 +258,12 @@ function renderPhotos(records, period, signal) {
   photoControls.hidden = records.length === 0;
   if (!records.length) return;
 
-  const photosById = new Map(records.map((record) => [String(record.id), record]));
+  const photosById = new Map(records.map((record) => [record.id, record]));
+  // O ID é um UUID; a tela numera as fotos pela ordem de captura no período.
+  const photoNumbers = new Map(records.map((record, index) => [record.id, index + 1]));
   function photoOption(photo) {
-    return new Option(`Foto ${photo.id} · ${dateFormat.format(new Date(photo.capturedAt))} UTC`, photo.id);
+    const label = `Foto ${photoNumbers.get(photo.id)} · ${dateFormat.format(new Date(photo.capturedAt))} UTC`;
+    return new Option(label, photo.id);
   }
 
   const slots = [{ container: fromDetail }, { container: toDetail }];
@@ -284,7 +287,7 @@ function renderPhotos(records, period, signal) {
 
     slot.request = new AbortController();
     const photo = photosById.get(id);
-    const card = photoCard(photo);
+    const card = photoCard(photo, photoNumbers.get(id));
     slot.container.appendChild(card);
     void loadPhoto(card, photo.id, slot.request.signal);
   }
@@ -313,7 +316,7 @@ function renderPhotos(records, period, signal) {
       if (!response.ok) throw new Error();
       const { photoComparison } = await response.json();
       if (requestSignal.aborted) return;
-      renderComparison(photoComparison);
+      renderComparison(photoComparison, photoNumbers);
       message(comparisonStatus, "Comparação atualizada.");
     } catch {
       if (!requestSignal.aborted) message(comparisonStatus, "Não foi possível comparar as fotos.", true);
@@ -324,7 +327,7 @@ function renderPhotos(records, period, signal) {
     const selected = toPhoto.value;
     toPhoto.replaceChildren(new Option("Selecione uma segunda foto", ""));
     for (const photo of records) {
-      if (String(photo.id) !== fromPhoto.value) toPhoto.appendChild(photoOption(photo));
+      if (photo.id !== fromPhoto.value) toPhoto.appendChild(photoOption(photo));
     }
     toPhoto.value = selected !== fromPhoto.value && photosById.has(selected) ? selected : "";
     showPhoto(slots[0], fromPhoto.value);

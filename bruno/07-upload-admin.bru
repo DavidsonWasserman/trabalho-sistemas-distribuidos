@@ -26,10 +26,10 @@ tests {
   test("Cria a foto com o horário EXIF e os campos da análise", function () {
     expect(res.getStatus()).to.equal(201);
     const photo = res.getBody();
-    expect(photo.id).to.be.a("number").and.be.greaterThan(0);
+    expect(photo.id).to.be.a("string").and.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(photo.capturedAt).to.equal("2026-11-17T12:30:00.000Z");
     expect(photo.originalBucket).to.equal("fotos");
-    expect(photo.originalKey).to.match(/\.jpg$/);
+    expect(photo.originalKey).to.equal(`2026-11-17T12:30:00.000Z-${photo.id}.jpg`);
     expect(photo.yoloResult).to.be.an("array");
     if (photo.yoloResult.length === 0) {
       expect(photo.tesseractResult).to.equal(null);

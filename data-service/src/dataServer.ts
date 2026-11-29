@@ -5,10 +5,11 @@ import { getAuthenticatedProfile } from "./authentication";
 import { dependencyError, HttpError } from "./httpError";
 import { queryPeriod, type PeriodDependencies } from "./periodQuery";
 import { InvalidPhotoError } from "./photoCapture";
+import { isPhotoId } from "./photoMetadata";
 import { uploadPhoto, type UploadDependencies } from "./photoUpload";
 
 interface PhotoOriginalDependencies {
-  findPhotoOriginal: (id: number) => Promise<{ bucket: string; key: string } | undefined>;
+  findPhotoOriginal: (id: string) => Promise<{ bucket: string; key: string } | undefined>;
   getOriginal: (bucket: string, key: string) => Promise<Readable>;
 }
 
@@ -28,7 +29,7 @@ export function createDataServer(deps: UploadDependencies & PeriodDependencies &
       const url = req.url ?? "";
       const queryIndex = url.indexOf("?");
       const path = queryIndex < 0 ? url : url.slice(0, queryIndex);
-      const original = /^\/api\/photos\/([1-9]\d{0,9})\/original$/.exec(path);
+      const original = /^\/api\/photos\/([^/]+)\/original$/.exec(path);
       if (path === "/api/period") {
         res.setHeader("cache-control", "no-store");
         if (req.method !== "GET") {
@@ -47,12 +48,12 @@ export function createDataServer(deps: UploadDependencies & PeriodDependencies &
         }
 
         await getAuthenticatedProfile(req.headers.authorization, deps.authUrl);
-        const id = Number(original[1]);
-        if (id > 2_147_483_647) {
+        const id = original[1];
+        if (!isPhotoId(id)) {
           throw new HttpError(404, "Foto não encontrada.");
         }
         const photo = await deps.findPhotoOriginal(id).catch((error: unknown) => {
-          throw dependencyError("o PostgreSQL", error);
+          throw dependencyError("o InfluxDB", error);
         });
         if (!photo) {
           throw new HttpError(404, "Foto não encontrada.");

@@ -29,8 +29,8 @@ Bloqueado -up-> NaoAutenticado : fim da janela de 15 min
 state "Sessão ativa" as Ativa {
   state "Aguardando requisição" as Aguardando
   state "Validando acesso" as Validando : do / conferir JWT e perfil atual\nem GET /api/user/me
-  state "Consultando dados" as Consultando : do / consultar o período no InfluxDB e no PostgreSQL\nou localizar a referência pelo ID\ne buscar o JPEG no SeaweedFS
-  state "Registrando foto" as Registrando : do / armazenar JPEG no SeaweedFS\ne gravar a análise no PostgreSQL
+  state "Consultando dados" as Consultando : do / consultar o período nos buckets horticultura e fotos do InfluxDB\nou localizar a referência pelo ID\ne buscar o JPEG no SeaweedFS
+  state "Registrando foto" as Registrando : do / armazenar JPEG no SeaweedFS\ne gravar a análise no bucket fotos do InfluxDB
 
   [*] -down-> Aguardando
   Aguardando -down-> Validando : requisição à API de dados

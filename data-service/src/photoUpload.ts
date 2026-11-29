@@ -3,18 +3,18 @@ import type { IncomingMessage } from "node:http";
 import { getAuthenticatedProfile } from "./authentication";
 import { dependencyError, HttpError } from "./httpError";
 import { InvalidPhotoError, readCapturedAt } from "./photoCapture";
-import type { NewPhotoMetadata, PhotoMetadata } from "./photoMetadata";
+import { InfluxWriteError, isStorableCaptureTime, type PhotoMetadata } from "./photoMetadata";
 
 const MAX_JPEG_BYTES = 10 * 1024 * 1024;
 const BUCKET = "fotos";
-type Analysis = Pick<NewPhotoMetadata, "yoloResult" | "tesseractResult">;
+type Analysis = Pick<PhotoMetadata, "yoloResult" | "tesseractResult">;
 
 export interface UploadDependencies {
   authUrl: string;
   visionUrl: string;
   putOriginal: (bucket: string, key: string, jpeg: Buffer) => Promise<void>;
   deleteOriginal: (bucket: string, key: string) => Promise<void>;
-  insertPhotoMetadata: (input: NewPhotoMetadata) => Promise<PhotoMetadata>;
+  insertPhotoMetadata: (input: PhotoMetadata) => Promise<void>;
 }
 
 async function readJpeg(req: IncomingMessage): Promise<Buffer<ArrayBuffer>> {
@@ -91,30 +91,6 @@ async function analyze(jpeg: Buffer<ArrayBuffer>, visionUrl: string): Promise<An
   }
 }
 
-function postgresCode(error: unknown): string | undefined {
-  // O Drizzle encapsula os erros do driver em Error.cause.
-  for (let cause = error; cause instanceof Error; cause = cause.cause) {
-    if ("code" in cause && typeof cause.code === "string") {
-      return cause.code;
-    }
-  }
-  return undefined;
-}
-
-async function insertWithDeadline(deps: UploadDependencies, input: NewPhotoMetadata): Promise<PhotoMetadata> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      deps.insertPhotoMetadata(input),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new DOMException("Prazo de gravação excedido.", "TimeoutError")), 15_000);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function discardOriginal(deps: UploadDependencies, key: string): Promise<void> {
   try {
     await deps.deleteOriginal(BUCKET, key);
@@ -130,7 +106,11 @@ export async function uploadPhoto(req: IncomingMessage, deps: UploadDependencies
   }
   const jpeg = await readJpeg(req);
   const capturedAt = await readCapturedAt(jpeg);
-  const originalKey = `${capturedAt.toISOString()}-${randomUUID()}.jpg`;
+  if (!isStorableCaptureTime(capturedAt)) {
+    throw new InvalidPhotoError("A data de captura no EXIF deve estar entre 1678 e 2261.");
+  }
+  const id = randomUUID();
+  const originalKey = `${capturedAt.toISOString()}-${id}.jpg`;
 
   try {
     await deps.putOriginal(BUCKET, originalKey, jpeg);
@@ -147,19 +127,17 @@ export async function uploadPhoto(req: IncomingMessage, deps: UploadDependencies
     throw error;
   }
 
+  const record = { id, capturedAt, originalBucket: BUCKET, originalKey, ...analysis };
   try {
-    return await insertWithDeadline(deps, { capturedAt, originalBucket: BUCKET, originalKey, ...analysis });
+    await deps.insertPhotoMetadata(record);
   } catch (error) {
-    const code = postgresCode(error) ?? "";
-    // Só apagar quando a resposta do PostgreSQL comprova que o INSERT foi rejeitado.
-    if (/^(22|23|42)[A-Z0-9]{3}$/.test(code) || ["40001", "40P01", "57014"].includes(code)) {
+    // Só apagar quando a resposta do InfluxDB comprova que a gravação foi recusada.
+    if (error instanceof InfluxWriteError && [400, 401, 403, 404, 413, 422].includes(error.status)) {
       await discardOriginal(deps, originalKey);
     } else {
-      console.error("Resultado da gravação no PostgreSQL incerto. Original preservado:", originalKey);
+      console.error("Resultado da gravação no InfluxDB incerto. Original preservado:", originalKey);
     }
-    if (code === "57014" || code === "CONNECT_TIMEOUT") {
-      throw new HttpError(504, "Tempo limite excedido ao gravar os metadados da foto.");
-    }
-    throw dependencyError("o PostgreSQL", error);
+    throw dependencyError("o InfluxDB", error);
   }
+  return record;
 }

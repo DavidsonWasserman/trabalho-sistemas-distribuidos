@@ -1,6 +1,5 @@
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { addAbortSignal, Readable } from "node:stream";
-import postgres from "postgres";
 import { dependencyError, HttpError } from "./httpError";
 import { createPhotoMetadataRepository } from "./photoMetadata";
 import { createDataServer } from "./dataServer";
@@ -14,14 +13,10 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-const sql = postgres({
-  host: process.env.PHOTO_DB_HOST ?? "photo-db",
-  port: Number(process.env.PHOTO_DB_PORT ?? "5432"),
-  database: "photos",
-  user: "photos",
-  password: requiredEnv("PHOTO_DB_PASSWORD"),
-  connect_timeout: 5,
-  connection: { statement_timeout: 10_000 },
+const photoMetadata = createPhotoMetadataRepository({
+  url: requiredEnv("INFLUX_HOST"),
+  org: requiredEnv("INFLUX_ORG"),
+  token: () => requiredEnv("INFLUX_PHOTOS_TOKEN"),
 });
 const storageConfig = {
   endpoint: process.env.PHOTO_S3_ENDPOINT ?? "http://seaweedfs:8333",
@@ -58,7 +53,7 @@ const server = createDataServer({
   listMeasurements,
   authUrl: process.env.AUTH_SERVICE_URL ?? "http://auth-service:3001",
   visionUrl: process.env.VISION_SERVICE_URL ?? "http://vision-service:8000",
-  ...createPhotoMetadataRepository(sql),
+  ...photoMetadata,
   putOriginal: (bucket, key, jpeg) => sendToStorage((abortSignal) => storage.send(new PutObjectCommand({
     Bucket: bucket,
     Key: key,
