@@ -1,0 +1,5 @@
+# Limites de alerta do painel, vindos do .env. O Nginx gera conf.d/alert-limits.conf
+# a partir deste modelo ao iniciar; o painel lê o resultado em /alert-limits.json.
+map $server_port $alert_limits_json {
+    default '{"temperature":{"lower":${ALERT_TEMPERATURE_MIN},"upper":${ALERT_TEMPERATURE_MAX}},"humidity":{"lower":${ALERT_HUMIDITY_MIN},"upper":${ALERT_HUMIDITY_MAX}},"pressure":{"lower":${ALERT_PRESSURE_MIN},"upper":${ALERT_PRESSURE_MAX}}}';
+}

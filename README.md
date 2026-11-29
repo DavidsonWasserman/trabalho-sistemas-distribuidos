@@ -126,14 +126,26 @@ disponível de cada medida. A variação da umidade aparece em pontos percentuai
 
 Em **Alertas do período**, cada condição atingida mostra o limite, a quantidade
 de leituras e o menor ou maior valor observado, com o horário de Brasília da primeira
-ocorrência desse valor. O painel aplica estes limites de demonstração às leituras
-do intervalo, incluindo a igualdade com o limite e ignorando valores ausentes.
+ocorrência desse valor. O painel aplica às leituras do intervalo os limites
+definidos no `.env`, incluindo a igualdade com o limite e ignorando valores
+ausentes. Os valores de exemplo, plausíveis para uma estufa, são:
 
-| Medida | Alerta de valor baixo | Alerta de valor alto |
-| --- | ---: | ---: |
-| Temperatura | ≤ 22 °C | ≥ 24 °C |
-| Umidade relativa | ≤ 66% | ≥ 70% |
-| Pressão | ≤ 101 270 Pa | ≥ 101 300 Pa |
+| Medida | Variáveis | Alerta de valor baixo | Alerta de valor alto |
+| --- | --- | ---: | ---: |
+| Temperatura | `ALERT_TEMPERATURE_MIN` / `_MAX` | ≤ 18 °C | ≥ 30 °C |
+| Umidade relativa | `ALERT_HUMIDITY_MIN` / `_MAX` | ≤ 55% | ≥ 85% |
+| Pressão | `ALERT_PRESSURE_MIN` / `_MAX` | ≤ 100 500 Pa | ≥ 102 000 Pa |
+
+Para mudar os limites, edite as seis variáveis `ALERT_*` no `.env` (o modelo
+está em `.env.example`), usando apenas números, com ponto decimal e sem
+unidade (°C, %, Pa), e recrie o Nginx, que gera `/alert-limits.json` ao iniciar:
+
+```bash
+docker compose up -d nginx
+```
+
+Recarregue a página no navegador e consulte o período de novo. Se o painel
+mostrar "Limites de alerta indisponíveis", confira os valores no `.env`.
 
 Em **Fotos e análises**, escolha uma foto de referência para ver o JPEG original,
 o horário de captura, os objetos detectados e o texto reconhecido. Se houver

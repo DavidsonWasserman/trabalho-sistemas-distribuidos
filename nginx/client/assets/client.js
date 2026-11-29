@@ -36,11 +36,22 @@ const numberFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 6 }
 const deltaFormat = new Intl.NumberFormat("pt-BR", { maximumSignificantDigits: 10, signDisplay: "exceptZero" });
 const percentFormat = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
 
-const alertLimits = {
-  temperature: { lower: 22, upper: 24 },
-  humidity: { lower: 66, upper: 70 },
-  pressure: { lower: 101270, upper: 101300 },
-};
+// Os limites vêm do .env, servidos pelo Nginx em /alert-limits.json.
+let alertLimits = null;
+
+async function loadAlertLimits() {
+  if (alertLimits) return;
+  try {
+    const response = await fetch("/alert-limits.json", { cache: "no-store" });
+    if (!response.ok) return;
+    const limits = await response.json();
+    const valid = metrics.every(({ field }) => !limits[field]
+      || (Number.isFinite(limits[field].lower) && Number.isFinite(limits[field].upper)));
+    if (valid) alertLimits = limits;
+  } catch {
+    // Sem limites, o painel avisa em vez de exibir alertas.
+  }
+}
 
 let token;
 let currentQuery;
@@ -191,6 +202,14 @@ function renderVariations(variations) {
 }
 
 function renderAlerts(measurements) {
+  if (!alertLimits) {
+    alertsList.replaceChildren();
+    alertsList.hidden = true;
+    alertsEmpty.hidden = false;
+    alertsEmpty.textContent = "Limites de alerta indisponíveis. Verifique ALERT_* no .env.";
+    return;
+  }
+
   const items = document.createDocumentFragment();
   let hasValues = false;
 
@@ -423,6 +442,7 @@ periodForm.addEventListener("submit", async (event) => {
     }
     if (!response.ok) throw new Error();
     const data = await response.json();
+    await loadAlertLimits();
     if (!signal.aborted) renderResults(data, params, start, end, signal);
   } catch {
     if (!signal.aborted) message(queryStatus, "Não foi possível consultar o período. Tente novamente.", true);

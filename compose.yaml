@@ -151,8 +151,17 @@ services:
     depends_on:
       - auth-service
       - data-service
+    environment:
+      ALERT_TEMPERATURE_MIN: ${ALERT_TEMPERATURE_MIN:?defina ALERT_TEMPERATURE_MIN no arquivo .env}
+      ALERT_TEMPERATURE_MAX: ${ALERT_TEMPERATURE_MAX:?defina ALERT_TEMPERATURE_MAX no arquivo .env}
+      ALERT_HUMIDITY_MIN: ${ALERT_HUMIDITY_MIN:?defina ALERT_HUMIDITY_MIN no arquivo .env}
+      ALERT_HUMIDITY_MAX: ${ALERT_HUMIDITY_MAX:?defina ALERT_HUMIDITY_MAX no arquivo .env}
+      ALERT_PRESSURE_MIN: ${ALERT_PRESSURE_MIN:?defina ALERT_PRESSURE_MIN no arquivo .env}
+      ALERT_PRESSURE_MAX: ${ALERT_PRESSURE_MAX:?defina ALERT_PRESSURE_MAX no arquivo .env}
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # O Nginx troca os ${ALERT_*} por valores do .env ao iniciar (envsubst).
+      - ./nginx/alert-limits.conf.template:/etc/nginx/templates/alert-limits.conf.template:ro
       - ./nginx/client:/usr/share/nginx/html:ro
     ports:
       - 8080:80
