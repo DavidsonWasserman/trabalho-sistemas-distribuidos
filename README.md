@@ -326,7 +326,7 @@ Todas passam pelo Nginx em `http://localhost:8080`.
 | POST   | `/api/user`         | não              | Cadastra usuário (senha: 8+ caracteres, uma maiúscula e um número) |
 | POST   | `/api/user/login`   | não              | Faz login e devolve o token JWT (vale 2 h)  |
 | GET    | `/api/user/me`      | sim              | Diz de quem é o token; os outros serviços usam para validar |
-| GET    | `/api/user/byId/:id`| sim              | Dados de um usuário                         |
+| GET    | `/api/user/byId/:id`| sim              | Dados de um usuário (só interno: o Nginx devolve 404) |
 | PATCH  | `/api/user`         | sim              | Altera nome ou senha do usuário logado      |
 
 O token vai no cabeçalho `Authorization: Bearer <token>`.
