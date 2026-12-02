@@ -236,7 +236,7 @@ obter o bucket e a chave do original.
 ## Análise das fotos
 
 Suba o serviço com `docker compose up -d --build --wait vision-service`.
-O build inclui o YOLOv8n treinado em COCO e o Tesseract com português e inglês.
+O build inclui o YOLOv8s treinado em COCO e o Tesseract com português e inglês.
 A análise roda em CPU, e o serviço fica disponível na rede interna em
 `http://vision-service:8000`.
 

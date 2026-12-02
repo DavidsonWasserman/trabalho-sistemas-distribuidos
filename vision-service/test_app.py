@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 from PIL import Image
 
+from analysis import crop_for_ocr
 from app import create_app
 
 
@@ -48,11 +49,12 @@ class AnalysisRouteTest(unittest.TestCase):
         )
         self.ocr.assert_called_once()
 
-    def test_multiple_objects_run_ocr_once_on_the_oriented_photo(self):
+    def test_ocr_runs_on_a_grayscale_crop_of_each_object_and_joins_the_texts(self):
+        crops = []
+
         def recognize(image):
-            self.assertEqual(image.size, (48, 32))
-            self.assertIs(image, self.detect.call_args.args[0])
-            return "Amostra 42"
+            crops.append((image.mode, image.size))
+            return {0: "Amostra 42", 1: "", 2: "Horta"}[len(crops) - 1]
 
         self.detect.return_value = [CUP, VASE, PLANT]
         self.ocr.side_effect = recognize
@@ -63,10 +65,20 @@ class AnalysisRouteTest(unittest.TestCase):
             response.json,
             {
                 "yoloResult": [CUP, VASE, PLANT],
-                "tesseractResult": {"text": "Amostra 42"},
+                "tesseractResult": {"text": "Amostra 42\nHorta"},
             },
         )
-        self.ocr.assert_called_once()
+        self.assertEqual(self.ocr.call_count, 3)
+        self.assertTrue(all(mode == "L" for mode, _ in crops))
+        self.assertEqual(crops[0][1], (22, 32))  # CUP (1,2,20,30) sobre foto 48x32
+
+    def test_crop_margin_is_ten_percent_and_clamped_to_the_borders(self):
+        with Image.new("RGB", (200, 100)) as image:
+            with crop_for_ocr(image, [50, 20, 150, 60]) as crop:
+                self.assertEqual(crop.size, (121, 49))  # 100x40 + 10% por lado
+                self.assertEqual(crop.mode, "L")
+            with crop_for_ocr(image, [-5, -5, 300, 120]) as crop:
+                self.assertEqual(crop.size, (200, 100))
 
     def test_rejects_unsupported_content_type(self):
         response = self.client.post("/analyze", data=self.jpeg, content_type="image/png")

@@ -3,11 +3,12 @@ from io import BytesIO
 from pathlib import Path
 from typing import TypedDict
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 
+OCR_CROP_MARGIN = 0.10
 INTEREST_CLASSES = {"cup", "vase", "potted plant"}
-MODEL_PATH = Path(__file__).with_name("models") / "yolov8n.pt"
+MODEL_PATH = Path(__file__).with_name("models") / "yolov8s.pt"
 
 
 class Detection(TypedDict):
@@ -33,7 +34,7 @@ class YoloDetector:
 
     def __call__(self, image: Image.Image) -> list[Detection]:
         (result,) = self.model.predict(
-            image, device="cpu", classes=self.class_ids, conf=0.25, verbose=False
+            image, device="cpu", classes=self.class_ids, conf=0.30, verbose=False
         )
         return [
             Detection(
@@ -56,3 +57,17 @@ def read_text(image: Image.Image) -> str:
             timeout=30,
         )
     return result.stdout.decode("utf-8").strip()
+
+
+def crop_for_ocr(image: Image.Image, bbox: list[float]) -> Image.Image:
+    """Recorta o bbox com margem de 10% em cada lado, limitada às bordas, em tons de cinza."""
+    x1, y1, x2, y2 = bbox
+    margin_x = (x2 - x1) * OCR_CROP_MARGIN
+    margin_y = (y2 - y1) * OCR_CROP_MARGIN
+    box = (
+        max(0, int(x1 - margin_x)),
+        max(0, int(y1 - margin_y)),
+        min(image.width, int(x2 + margin_x + 1)),
+        min(image.height, int(y2 + margin_y + 1)),
+    )
+    return ImageOps.grayscale(image.crop(box))

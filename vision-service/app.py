@@ -4,7 +4,7 @@ from io import BytesIO
 from flask import Flask, request
 from PIL import Image, ImageOps
 
-from analysis import Detection, YoloDetector, read_text
+from analysis import Detection, YoloDetector, crop_for_ocr, read_text
 
 
 def create_app(
@@ -32,7 +32,13 @@ def create_app(
 
         with image:
             detections = detect(image)
-            ocr_result = {"text": ocr(image)} if detections else None
+            ocr_result = None
+            if detections:
+                texts = []
+                for detection in detections:
+                    with crop_for_ocr(image, detection["bbox"]) as crop:
+                        texts.append(ocr(crop))
+                ocr_result = {"text": "\n".join(text for text in texts if text)}
         return {"yoloResult": detections, "tesseractResult": ocr_result}
 
     @app.errorhandler(500)

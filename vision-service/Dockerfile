@@ -43,8 +43,8 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 
     && pip install --no-cache-dir -r requirements.txt
 
 RUN mkdir -p /app/models \
-    && curl -fsSL -o /app/models/yolov8n.pt \
-        https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n.pt
+    && curl -fsSL -o /app/models/yolov8s.pt \
+        https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8s.pt
 
 COPY --from=ocr-build /ocr/tesseract /usr/local/bin/tesseract
 COPY --from=ocr-build /ocr/tessdata /usr/local/share/tessdata

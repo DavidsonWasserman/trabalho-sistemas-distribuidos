@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@davidson'
 created_date: '2026-11-28T13:00:01Z'
-updated_date: '2026-11-28T14:59:01Z'
+updated_date: '2026-12-02T15:49:52Z'
 labels: []
 dependencies:
   - TASK-6
@@ -49,6 +49,8 @@ Repositório das fotos em data-service/src/photoMetadata.ts: grava por POST /api
 O token das fotos é lido no primeiro uso (como as credenciais de leitura do SeaweedFS), porque os tokens só podem ser criados depois que o InfluxDB sobe. INFLUX_HOST e INFLUX_ORG ficaram fixos no compose.
 A tela numera as fotos pela ordem de captura no período (Foto 1, 2…), pois o UUID é longo.
 Verificação: 11 testes do data-service (inclui novo teste do repositório), 8 do vision-service e 16/16 do Bruno CLI 4.3.0, rodado duas vezes. Duas fotos com o mesmo horário ficaram como pontos distintos no bucket fotos. Permissões conferidas na API: INFLUX_TOKEN lê horticultura (200), não lê fotos (404) e não grava em nenhum (403); INFLUX_PHOTOS_TOKEN lê fotos (200) e não lê horticultura (404) nem grava nele (403). Duas fotos reais do ensaio (com detecção e sem detecção) passaram pela consulta, pela comparação e pela tela no navegador, com os originais carregados. Diagramas regenerados com plantuml/plantuml:1.2025.4.
+
+Atualização (TASK-23): o simulador passou a usar um terceiro token (SIMULATOR_TOKEN, só escrita em horticultura); "dois tokens" vale para o serviço de dados.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
