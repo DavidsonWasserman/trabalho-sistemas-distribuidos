@@ -36,6 +36,13 @@ participant "YOLOv8" as YO
 participant "Tesseract" as TE
 database "InfluxDB\n(bucket fotos)" as PH
 database "InfluxDB\n(bucket horticultura)" as IN
+participant "Simulador de leituras\n(dados simulados)" as SIM
+
+== Gravação das leituras simuladas ==
+loop a cada SIMULATOR_INTERVAL_SECONDS
+  SIM -> IN : grava leitura (token só de escrita)
+  note right of SIM : o professor definiu dados simulados;\ncom certa chance a leitura é um pico de alerta
+end
 
 == Login ==
 U -> UI : informa e-mail e senha
@@ -90,9 +97,9 @@ NG -> API : encaminha requisição
 API -> AU : GET /api/user/me com Bearer
 AU --> API : perfil atual após validação do token
 API -> API : valida intervalo [início, fim)
-par Leituras do sensor
+par Leituras do simulador
   API -> IN : consulta Flux no intervalo
-  IN --> API : leituras do sensor
+  IN --> API : leituras do simulador
 else Dados das fotos
   API -> PH : consulta Flux por horário de captura
   PH --> API : dados e resultados já gravados

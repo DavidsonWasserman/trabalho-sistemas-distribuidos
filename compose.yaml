@@ -90,6 +90,26 @@ services:
       INFLUX_ORG: horticultura-local
       INFLUX_TOKEN: ${INFLUX_TOKEN:-}
 
+  sensor-simulator:
+    build:
+      context: ./sensor-simulator
+    restart: unless-stopped
+    environment:
+      INFLUX_HOST: http://influxdb:8086
+      INFLUX_ORG: horticultura-local
+      SIMULATOR_TOKEN: ${SIMULATOR_TOKEN:-}
+      SIMULATOR_INTERVAL_SECONDS: ${SIMULATOR_INTERVAL_SECONDS:-10}
+      SIMULATOR_SPIKE_PROBABILITY: ${SIMULATOR_SPIKE_PROBABILITY:-0.05}
+      ALERT_TEMPERATURE_MIN: ${ALERT_TEMPERATURE_MIN:?defina ALERT_TEMPERATURE_MIN no arquivo .env}
+      ALERT_TEMPERATURE_MAX: ${ALERT_TEMPERATURE_MAX:?defina ALERT_TEMPERATURE_MAX no arquivo .env}
+      ALERT_HUMIDITY_MIN: ${ALERT_HUMIDITY_MIN:?defina ALERT_HUMIDITY_MIN no arquivo .env}
+      ALERT_HUMIDITY_MAX: ${ALERT_HUMIDITY_MAX:?defina ALERT_HUMIDITY_MAX no arquivo .env}
+      ALERT_PRESSURE_MIN: ${ALERT_PRESSURE_MIN:?defina ALERT_PRESSURE_MIN no arquivo .env}
+      ALERT_PRESSURE_MAX: ${ALERT_PRESSURE_MAX:?defina ALERT_PRESSURE_MAX no arquivo .env}
+    depends_on:
+      influxdb:
+        condition: service_healthy
+
   vision-service:
     build:
       context: ./vision-service
