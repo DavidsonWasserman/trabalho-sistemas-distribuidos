@@ -1,6 +1,6 @@
 # Trabalho de Sistemas Distribuídos
 
-Sistema em contêineres Docker com autenticação, leituras do sensor e dados
+Sistema em contêineres Docker com autenticação, leituras simuladas e dados
 das fotos no InfluxDB e originais das fotos no SeaweedFS, atrás de um Nginx.
 O planejamento e os diagramas UML estão em `docs/`.
 
@@ -20,6 +20,7 @@ consistentes quando as requisições forem distribuídas entre réplicas.
 | `redis`        | Contadores de tentativas de login compartilhados            | só pelo autenticador       |
 | `vision-service` | Detecção de objetos e OCR das fotos                        | só pela rede interna       |
 | `data-service` | Recebe fotos, coordena a análise e integra as consultas    | através do Nginx           |
+| `sensor-simulator` | Simulador de leituras: grava no InfluxDB a cada 10 s | só pela rede interna       |
 | `influxdb`     | InfluxDB 2 OSS com as leituras e os dados das fotos         | só pela rede interna       |
 | `influx-check` | Consulta de teste executada sob demanda pelo Compose       | saída no terminal          |
 | `influx-query` | Consulta de leituras por período pelo serviço de dados     | JSON no terminal           |
@@ -34,8 +35,8 @@ cp -n .env.example .env
 No `.env`, preencha as credenciais do autenticador,
 `INFLUX_LOCAL_ADMIN_PASSWORD` (ao menos 8 caracteres) e
 `INFLUX_LOCAL_ADMIN_TOKEN` (por exemplo, gerado com `openssl rand -hex 32`).
-Os tokens `INFLUX_TOKEN` e `INFLUX_PHOTOS_TOKEN` são criados depois da primeira
-inicialização, conforme a seção [Leituras do InfluxDB](#leituras-do-influxdb).
+Os três tokens do InfluxDB, `INFLUX_TOKEN`, `INFLUX_PHOTOS_TOKEN` e
+`SIMULATOR_TOKEN`, são criados depois da primeira inicialização, conforme a seção [Leituras do InfluxDB](#leituras-do-influxdb).
 Prepare também as credenciais do SeaweedFS conforme a seção
 [Armazenamento de fotos](#armazenamento-de-fotos). Em seguida, use o Docker Compose v2.
 
@@ -274,10 +275,20 @@ Para subir somente o InfluxDB, execute
 na measurement `measurements`, de
 `2026-11-17T12:00:00Z` a `2026-11-17T12:50:00Z`, a cada 10 minutos.
 Cada ponto contém `temperature` em °C, `humidity` em %, `pressure` em Pa
-e `rssi` (sinal do sensor).
+e `rssi` (sinal simulado).
 
-O serviço de dados usa dois tokens: um que só lê `horticultura` e outro que
-lê e grava `fotos`. O comando abaixo cria os dois com a configuração
+O professor definiu que as leituras são simuladas, sem sensor físico. O serviço
+`sensor-simulator` grava uma leitura nova em `horticultura` a cada
+`SIMULATOR_INTERVAL_SECONDS` segundos (padrão 10), com o horário atual:
+temperatura de 22 a 29 °C, umidade de 58 a 82 %, pressão perto de 101300 Pa e
+`rssi` de -75 a -55, sempre dentro dos limites `ALERT_*`. Com a chance
+`SIMULATOR_SPIKE_PROBABILITY` (padrão 0.05) uma leitura vira um pico que
+ultrapassa um desses limites, para os alertas aparecerem. Cada leitura gravada
+aparece em `docker compose logs sensor-simulator`.
+
+São três tokens: um que só lê `horticultura` (serviço de dados), outro que
+lê e grava `fotos` (serviço de dados) e outro que só grava em `horticultura`
+(simulador). O comando abaixo cria os três com a configuração
 administrativa criada dentro do contêiner na inicialização.
 
 ```bash
@@ -290,11 +301,16 @@ docker compose exec -T influxdb sh -ec '
   printf "INFLUX_PHOTOS_TOKEN="
   influx auth create --org horticultura-local --read-bucket "${fotos:?bucket fotos ausente}" \
       --write-bucket "$fotos" --description fotos --hide-headers | cut -f3
+  printf "SIMULATOR_TOKEN="
+  influx auth create --org horticultura-local --write-bucket "${leituras}" \
+      --description simulador --hide-headers | cut -f3
 '
 ```
 
-Copie as duas linhas para o `.env`, que é ignorado pelo Git, e recrie o
-serviço de dados com `docker compose up -d data-service`. O `influx-check` e o
+Copie as três linhas para o `.env`, que é ignorado pelo Git, e recrie os
+serviços com `docker compose up -d data-service sensor-simulator`. Enquanto o
+`SIMULATOR_TOKEN` não existir, o simulador avisa no log e tenta de novo a cada
+10 s, sem afetar os outros serviços. O `influx-check` e o
 `influx-query` usam `INFLUX_TOKEN`.
 
 ```bash
@@ -313,7 +329,7 @@ docker compose run --rm -T influx-query 2026-11-17T12:00:00Z 2026-11-17T13:00:00
 ```
 
 Cada leitura traz `timestamp`, `temperature` (°C), `humidity` (% de umidade
-relativa), `pressure` (Pa) e `rssi` (sinal do sensor). O início é inclusivo e o
+relativa), `pressure` (Pa) e `rssi` (sinal simulado). O início é inclusivo e o
 fim é exclusivo. Campos ausentes aparecem como `null` e períodos vazios
 retornam `[]`.
 
@@ -376,13 +392,14 @@ de exemplo e inclui a captura do JPEG sintético que acompanha a coleção
 intervalo.
 
 No aplicativo Bruno, abra a pasta `bruno/`, selecione o ambiente `local`
-e rode a coleção inteira em sequência. No terminal, rode o comando abaixo
-com o Bruno CLI. A coleção foi validada na versão 4.3.0.
+e rode a coleção inteira em sequência. No terminal, rode o comando abaixo.
+Não precisa instalar nada além do Node.js: o `npx` baixa o Bruno CLI 4.3.0, a
+versão em que a coleção foi validada.
 [Documentação do Bruno CLI](https://docs.usebruno.com/bru-cli/overview)
 
 ```bash
 cd bruno
-bru run --env local
+npx @usebruno/cli@4.3.0 run --env local
 ```
 
 As requisições reutilizam os tokens dos dois logins e o ID do upload na mesma
@@ -411,3 +428,21 @@ curl -i localhost:8080/api/user/me -H "Authorization: Bearer ${T}x"
 # 5. Senha guardada com hash (bcrypt), nunca em texto
 docker compose exec auth-db psql -U auth -d auth -c "select id, email, password from users;"
 ```
+
+Depois do login, envie uma foto como administrador. A conta precisa ter o perfil
+de administrador ([como promover](#perfis-de-cliente-e-administrador)); faça o
+login de novo para obter o token atualizado. O horário da foto vem dos metadados
+EXIF (`DateTimeOriginal`), então use uma foto tirada na hora, sem alterar os
+metadados, para ela cair na consulta de "Última hora".
+
+```bash
+# 6. Envio da foto (administrador): devolve 201 com os dados e a análise
+curl -i http://localhost:8080/api/photos \
+     -H "Authorization: Bearer $T" \
+     -H 'Content-Type: image/jpeg' \
+     --data-binary @foto.jpg
+```
+
+Por fim, abra `http://localhost:8080`, entre com a conta e clique em
+**Última hora** e em **Consultar**. A tela mostra as leituras do simulador, os
+alertas dos picos e a foto enviada com o que o YOLO e o Tesseract identificaram.
